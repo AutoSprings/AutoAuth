@@ -6,7 +6,7 @@ plugins {
 }
 
 def expectedPublicationGroup = 'io.github.autosprings'
-def expectedPublicationVersion = '1.0.0'
+def expectedPublicationVersion = '1.0.1'
 group = providers.gradleProperty('publicationGroup').getOrElse(expectedPublicationGroup)
 version = providers.gradleProperty('releaseVersion').getOrElse(expectedPublicationVersion)
 if (group.toString() != expectedPublicationGroup || version.toString() != expectedPublicationVersion) {
@@ -187,7 +187,7 @@ def validateRelease = tasks.register('validateRelease') {
     doLast {
         if (!(publicationVersion ==~ /[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?/)
                 || publicationVersion.toUpperCase().contains('SNAPSHOT')) {
-            throw new GradleException('Supply a non-SNAPSHOT release version, e.g. -PreleaseVersion=1.0.0')
+            throw new GradleException('Supply a non-SNAPSHOT release version, e.g. -PreleaseVersion=1.0.1')
         }
         if (!(publicationGroup ==~ /[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_-]*)+/)) {
             throw new GradleException('Supply a valid verified Central namespace with -PpublicationGroup=...')

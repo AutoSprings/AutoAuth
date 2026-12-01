@@ -2,21 +2,18 @@ package com.autoauth.config;
 
 import com.autoauth.aop.RoleAspect;
 import com.autoauth.aop.RoleProtectionValidator;
-import com.autoauth.controller.CsrfController;
-import com.autoauth.jwt.*;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.*;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.*;
-import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
-import java.time.Clock;
+import org.springframework.core.env.Environment;
 
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnProperty(prefix = "autoauth", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(AutoAuthProperties.class)
-@Import({SecurityFilterChainConfig.class, AutoAuthSwaggerConfig.class})
-@EnableAspectJAutoProxy
+@Import({AutoAuthJwtConfiguration.class, AutoAuthCsrfConfiguration.class, AutoAuthSwaggerConfig.class})
 public class AutoAuthAutoConfiguration {
     @Bean
     public static RoleProtectionValidator roleProtectionValidator(ConfigurableListableBeanFactory beanFactory) {
@@ -25,34 +22,23 @@ public class AutoAuthAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public JwtKeyProvider jwtKeyProvider(AutoAuthProperties properties) { return new JwtKeyProvider(properties); }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public Clock autoAuthClock() { return Clock.systemUTC(); }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public RoleAspect roleAspect() { return new RoleAspect(); }
-
-    @Bean
-    @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "autoauth", name = "private-key")
-    public JwtGenerator jwtGenerator(JwtKeyProvider keys, AutoAuthProperties properties, Clock clock) {
-        return new JwtGenerator(keys, properties, clock);
+    @ConditionalOnProperty(prefix = "autoauth.cors", name = "enabled", havingValue = "true", matchIfMissing = true)
+    AutoAuthCorsCustomizer autoAuthCorsCustomizer(AutoAuthProperties properties, Environment environment) {
+        boolean jwtEnabled = environment.getProperty("autoauth.jwt.enabled", Boolean.class, true);
+        boolean allowCredentials = environment.getProperty("autoauth.cors.allow-credentials", Boolean.class,
+                !jwtEnabled || properties.isCookieEnabled());
+        return new AutoAuthCorsCustomizer(properties, allowCredentials);
     }
 
-    @Bean
-    @ConditionalOnMissingBean
-    public JwtValidator jwtValidator(JwtKeyProvider keys, AutoAuthProperties properties, Clock clock) {
-        return new JwtValidator(keys, properties, clock);
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "autoauth.roles", name = "enabled", havingValue = "true", matchIfMissing = true)
+    @EnableAspectJAutoProxy
+    static class RoleConfiguration {
+        @Bean
+        @ConditionalOnMissingBean
+        RoleAspect roleAspect(Environment environment) {
+            boolean jwtEnabled = environment.getProperty("autoauth.jwt.enabled", Boolean.class, true);
+            return new RoleAspect(!jwtEnabled);
+        }
     }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public JwtCookies jwtCookies(AutoAuthProperties properties) { return new JwtCookies(properties); }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public CsrfController csrfController() { return new CsrfController(); }
 }

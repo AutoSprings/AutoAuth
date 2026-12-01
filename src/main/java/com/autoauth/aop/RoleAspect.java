@@ -2,18 +2,32 @@ package com.autoauth.aop;
 
 import com.autoauth.annotation.RequiresRole;
 import com.autoauth.model.AutoAuthUser;
-import com.autoauth.util.AuthContext;
 import org.aopalliance.intercept.*;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.aop.support.StaticMethodMatcherPointcutAdvisor;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
 
 /** Proxy-based role enforcement with method rules overriding class rules. */
 public class RoleAspect extends StaticMethodMatcherPointcutAdvisor implements MethodInterceptor {
-    public RoleAspect() { setAdvice(this); }
+    private final boolean useSpringAuthorities;
+
+    public RoleAspect() { this(false); }
+
+    /**
+     * Creates an advisor for either AutoAuth identities or roles from Spring Security.
+     *
+     * @param useSpringAuthorities whether to read ROLE_ authorities from a Spring authentication
+     */
+    public RoleAspect(boolean useSpringAuthorities) {
+        this.useSpringAuthorities = useSpringAuthorities;
+        setAdvice(this);
+    }
 
     @Override
     public boolean matches(Method method, Class<?> targetClass) { return RoleRuleResolver.resolve(method, targetClass) != null; }
@@ -30,11 +44,23 @@ public class RoleAspect extends StaticMethodMatcherPointcutAdvisor implements Me
             } catch (IllegalArgumentException exception) {
                 throw new AccessDeniedException("Invalid role requirement", exception);
             }
-            List<String> actual = AuthContext.getCurrentUser().map(AutoAuthUser::roles).orElse(List.of());
+            List<String> actual = currentRoles();
             boolean allowed = rule.requireAll() ? actual.containsAll(required) : required.stream().anyMatch(actual::contains);
             if (!allowed) throw new AccessDeniedException("Required role is missing");
         }
         return invocation.proceed();
     }
 
+    private List<String> currentRoles() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) return List.of();
+        if (!useSpringAuthorities) {
+            return authentication.getPrincipal() instanceof AutoAuthUser user ? user.roles() : List.of();
+        }
+        return authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority)
+                .filter(authority -> authority != null && authority.startsWith("ROLE_"))
+                .map(authority -> authority.substring("ROLE_".length()))
+                .toList();
+    }
 }
