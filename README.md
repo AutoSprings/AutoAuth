@@ -57,6 +57,63 @@ Use [SKILL.md](SKILL.md) for a self-contained integration guide with package imp
 token APIs, configuration, browser flows, and security constraints. It is intended
 to let agents integrate the published library without searching its implementation.
 
+## Use selected features with Keycloak or another identity provider
+
+Starting with 1.0.1, Spring Boot can load AutoAuth's features independently.
+Existing JWT applications keep their defaults.
+
+| Property | Effect |
+| --- | --- |
+| `autoauth.jwt.enabled=false` | Disables the JWT beans, AutoAuth security chain, and JWT-specific OpenAPI metadata. Supply your own Spring Security chain. |
+| `autoauth.csrf.enabled=false` | Disables the bootstrap endpoint and cookie CSRF customizer. The default AutoAuth JWT cookie chain requires CSRF. |
+| `autoauth.swagger.enabled=false` | Disables AutoAuth's Swagger customizers. Use springdoc's settings to control whether its endpoints are served. |
+| `autoauth.cors.enabled=false` | Disables the CORS customizer. |
+| `autoauth.roles.enabled=false` | Disables the `@RequiresRole` advisor. Startup fails if Spring beans still declare these annotations. |
+| `autoauth.enabled=false` | Disables all AutoAuth auto-configuration. |
+
+For a Keycloak-backed browser app, set `autoauth.jwt.enabled=false` and keep CSRF
+and Swagger enabled. Configure Keycloak through Spring Security's OAuth2 client
+support and apply the injected `AutoAuthCsrfCustomizer` with
+`http.csrf(autoAuthCsrfCustomizer)` in your application chain. That chain also
+decides whether anonymous clients can fetch `GET /autoauth/csrf` or use Swagger.
+For example:
+
+```java
+@Bean
+SecurityFilterChain applicationSecurity(HttpSecurity http, AutoAuthCsrfCustomizer csrf) throws Exception {
+    return http.csrf(csrf)
+            .authorizeHttpRequests(auth -> auth.requestMatchers("/autoauth/csrf").permitAll()
+                    .anyRequest().authenticated())
+            .oauth2Login(Customizer.withDefaults())
+            .build();
+}
+```
+
+Import `com.autoauth.config.AutoAuthCsrfCustomizer` and
+`org.springframework.security.config.Customizer`. The example assumes an OIDC
+client registration and leaves Swagger behind login. If you describe API
+authentication in OpenAPI, configure the application's actual scheme.
+
+For cross-origin frontends, set an explicit `autoauth.allowed-origins` list and
+pass the injected `AutoAuthCorsCustomizer` to `http.cors(autoAuthCorsCustomizer)`.
+The customizer allows credentials by default with an application-owned identity
+provider. Set `autoauth.cors.allow-credentials=false` to opt out.
+
+When JWT is disabled, `@RequiresRole` reads authenticated Spring Security
+authorities prefixed with `ROLE_`. The application maps Keycloak's role claims
+to those authorities. `@PublicEndpoint` requires explicit support in a custom
+chain. JWT-only `AuthContext` helpers continue to expect an `AutoAuthUser`
+principal.
+
+The existing artifact still declares JJWT for compatibility with JWT consumers.
+A Keycloak-only Gradle consumer can leave those libraries off its classpath:
+
+```groovy
+implementation('io.github.autosprings:autoauth:1.0.1') {
+    exclude group: 'io.jsonwebtoken'
+}
+```
+
 ## Configuration
 
 Supply RSA keys as PEM text, a filesystem path, a `file:` URI, or a `classpath:`

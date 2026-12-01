@@ -9,15 +9,21 @@ import org.springdoc.core.customizers.GlobalOperationCustomizer;
 import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springdoc.core.properties.SwaggerUiConfigProperties;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.*;
+import org.springframework.core.env.Environment;
 import java.util.ArrayList;
 import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnClass({OpenAPI.class, SwaggerUiConfigProperties.class})
+@ConditionalOnProperty(prefix = "autoauth.swagger", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class AutoAuthSwaggerConfig {
     @Bean
     @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "autoauth.jwt", name = "enabled", havingValue = "true", matchIfMissing = true)
     public OpenAPI autoAuthOpenApi(AutoAuthProperties properties) {
         var api = new OpenAPI();
         mergeSecurity(api, properties);
@@ -25,6 +31,7 @@ public class AutoAuthSwaggerConfig {
     }
 
     @Bean
+    @ConditionalOnProperty(prefix = "autoauth.jwt", name = "enabled", havingValue = "true", matchIfMissing = true)
     public GlobalOpenApiCustomizer autoAuthDocumentSecurity(AutoAuthProperties properties) {
         return api -> mergeSecurity(api, properties);
     }
@@ -65,12 +72,14 @@ public class AutoAuthSwaggerConfig {
 
     @Bean
     public static BeanPostProcessor autoAuthSwaggerCsrfConfiguration(
-            org.springframework.core.env.Environment environment) {
+            Environment environment) {
         return new BeanPostProcessor() {
             @Override
             public Object postProcessAfterInitialization(Object bean, String beanName) {
-                if (bean instanceof SwaggerUiConfigProperties swagger
-                        && !"BEARER".equalsIgnoreCase(environment.getProperty("autoauth.transport"))) {
+                boolean csrfEnabled = environment.getProperty("autoauth.csrf.enabled", Boolean.class, true);
+                boolean jwtEnabled = environment.getProperty("autoauth.jwt.enabled", Boolean.class, true);
+                boolean bearerOnly = "BEARER".equalsIgnoreCase(environment.getProperty("autoauth.transport"));
+                if (bean instanceof SwaggerUiConfigProperties swagger && csrfEnabled && (!jwtEnabled || !bearerOnly)) {
                     swagger.getCsrf().setEnabled(true);
                     swagger.getCsrf().setCookieName("XSRF-TOKEN");
                     swagger.getCsrf().setHeaderName("X-XSRF-TOKEN");

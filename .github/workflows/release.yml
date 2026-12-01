@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Must match the release configured in build.gradle (1.0.0)'
-        default: '1.0.0'
+        description: 'Must match the release configured in build.gradle (1.0.1)'
+        default: '1.0.1'
         required: true
         type: string
       group:
